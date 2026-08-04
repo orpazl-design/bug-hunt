@@ -59,6 +59,8 @@
   .pointsPop{position:absolute; font-weight:800; color:var(--amber); font-size:16px; pointer-events:none; animation:popUp 0.7s forwards;}
   @keyframes popUp{0%{opacity:1; transform:translateY(0);} 100%{opacity:0; transform:translateY(-30px);}}
 
+  .groundShadow{position:absolute; border-radius:50%; background:radial-gradient(ellipse, rgba(0,0,0,0.6), rgba(0,0,0,0) 72%); filter:blur(1px); pointer-events:none;}
+
   #crosshair{position:absolute; width:26px; height:26px; margin:-13px 0 0 -13px; border:2px solid var(--amber); border-radius:50%; pointer-events:none; z-index:5; opacity:0.7;}
   #crosshair::before,#crosshair::after{content:""; position:absolute; background:var(--amber);}
   #crosshair::before{left:50%; top:-6px; width:1px; height:6px;}
@@ -132,7 +134,7 @@ const BUGS = [
   {key:'roach', url:'https://static.poly.pizza/1a4aec55-200b-438c-90f2-293be4f0da09.glb', pts:10, life:2600, screenPx:85, fallbackColor:0x5a3f22},
   {key:'ant',   url:'https://static.poly.pizza/9827a610-80a9-4fb9-b04d-8cbab017449d.glb', pts:8,  life:3200, screenPx:55, fallbackColor:0x2a1c0f},
   {key:'spider',url:'https://static.poly.pizza/4259fbdb-afb5-4d40-9108-363625dd6b6e.glb', pts:15, life:2200, screenPx:100,fallbackColor:0x1c1610},
-  {key:'fly',   url:'https://static.poly.pizza/afd2f2cd-8a36-49e4-9d18-5bb7dd657e8d.glb', pts:18, life:1900, screenPx:50, fallbackColor:0x365a2a},
+  {key:'fly',   url:'https://static.poly.pizza/afd2f2cd-8a36-49e4-9d18-5bb7dd657e8d.glb', pts:18, life:1900, screenPx:50, fallbackColor:0x365a2a, flies:true},
 ];
 
 const cam = document.getElementById('cam');
@@ -212,6 +214,7 @@ async function loadModel(def){
     const wrapper = new THREE.Group();
     wrapper.add(root);
     def.normalizeScale = 1/maxDim;
+    def.rawHalfHeight = size.y/2;
     return wrapper;
   }catch(err){
     console.warn('3D model failed to load, using fallback shape for', def.key, err);
@@ -221,6 +224,7 @@ async function loadModel(def){
     const wrapper = new THREE.Group();
     wrapper.add(mesh);
     def.normalizeScale = 1;
+    def.rawHalfHeight = 0.5;
     return wrapper;
   }
 }
@@ -280,28 +284,50 @@ function spawnBug(){
 
   const margin=70;
   const sx = margin + Math.random()*(window.innerWidth-margin*2);
-  const sy = 110 + Math.random()*(window.innerHeight-260);
+  // ground-dwellers spawn lower in frame (where a floor/surface actually reads);
+  // the fly gets the fuller vertical range since it's meant to be airborne
+  const sy = def.flies
+    ? 110 + Math.random()*(window.innerHeight-260)
+    : window.innerHeight*0.42 + Math.random()*(window.innerHeight*0.5);
   const depth = -(5.5 + Math.random()*1.5);
   const vFOV = camera3.fov*Math.PI/180;
   const heightAtDepth = 2*Math.tan(vFOV/2)*Math.abs(depth);
   const widthAtDepth = heightAtDepth*camera3.aspect;
   const worldX = (sx/window.innerWidth-0.5)*widthAtDepth;
-  const worldY = -(sy/window.innerHeight-0.5)*heightAtDepth;
+  const groundWorldY = -(sy/window.innerHeight-0.5)*heightAtDepth;
 
-  group.position.set(worldX, worldY, depth);
   const worldSize = (def.screenPx/window.innerHeight)*heightAtDepth;
   const baseScale = def.normalizeScale*worldSize;
+  // lift the model's center so its bottom (feet) sits exactly on the ground point,
+  // instead of centering the whole model on that point (which reads as floating)
+  const footOffset = def.flies ? 0 : def.rawHalfHeight*baseScale;
+  const centerWorldY = groundWorldY + footOffset;
+
+  group.position.set(worldX, centerWorldY, depth);
   group.scale.setScalar(baseScale);
   group.rotation.y = Math.random()*Math.PI*2;
   scene.add(group);
 
-  const bug = {group, def, state:'alive', bornAt:performance.now(), baseY:worldY, baseScale};
+  let shadowEl = null;
+  if(!def.flies){
+    shadowEl = document.createElement('div');
+    shadowEl.className = 'groundShadow';
+    const sw = def.screenPx*0.85, sh = def.screenPx*0.28;
+    shadowEl.style.width = sw+'px';
+    shadowEl.style.height = sh+'px';
+    shadowEl.style.left = (sx-sw/2)+'px';
+    shadowEl.style.top = (sy-sh/2)+'px';
+    overlayLayer.appendChild(shadowEl);
+  }
+
+  const bug = {group, def, state:'alive', bornAt:performance.now(), baseX:worldX, baseY:centerWorldY, baseScale, shadowEl};
   activeBugs.push(bug);
 
   bug.escapeTimeout = setTimeout(()=>{
     if(bug.state!=='alive') return;
     bug.state='escaping';
     bug.tweenStart = performance.now();
+    if(bug.shadowEl){ bug.shadowEl.remove(); bug.shadowEl=null; }
     combo=0; updateComboUI();
   }, def.life);
 }
@@ -311,6 +337,7 @@ function squash(bug){
   clearTimeout(bug.escapeTimeout);
   bug.state='squash';
   bug.tweenStart = performance.now();
+  if(bug.shadowEl){ bug.shadowEl.remove(); bug.shadowEl=null; }
 
   kills++; combo++; maxCombo = Math.max(maxCombo, combo);
   const bonus = combo>=5 ? 2 : combo>=3 ? 1.5 : 1;
@@ -356,8 +383,16 @@ function animate(){
   for(let i=activeBugs.length-1;i>=0;i--){
     const b = activeBugs[i];
     if(b.state==='alive'){
-      b.group.rotation.y += 0.01;
-      b.group.position.y = b.baseY + Math.sin((now-b.bornAt)*0.004)*0.04;
+      const age = now-b.bornAt;
+      if(b.def.flies){
+        b.group.rotation.y += 0.01;
+        b.group.position.y = b.baseY + Math.sin(age*0.004)*0.04;
+      } else {
+        // stays planted on the ground point; small in-place scuttle instead of a spin/bob
+        b.group.rotation.y = Math.sin(age*0.0025)*0.5;
+        b.group.position.x = b.baseX + Math.sin(age*0.006)*0.015;
+        b.group.position.y = b.baseY;
+      }
     } else {
       const dur = b.state==='squash' ? 250 : 400;
       const t = Math.min(1, (now-b.tweenStart)/dur);
