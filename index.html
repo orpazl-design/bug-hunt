@@ -82,6 +82,25 @@
   .err{color:var(--rust); font-size:12px; margin-top:14px; max-width:300px;}
   .statline{font-size:13px; color:#c9c2ae; margin:4px 0;}
   .statval{color:var(--amber); font-weight:800;}
+
+  #weaponBar{position:absolute; bottom:22px; left:50%; transform:translateX(-50%); display:none; gap:12px; z-index:5;}
+  .wbtn{position:relative; width:54px; height:54px; border-radius:50%; background:var(--panel); border:2px solid rgba(255,180,0,0.35); font-size:22px; display:flex; align-items:center; justify-content:center; cursor:pointer;}
+  .wbtn.active{border-color:var(--amber); box-shadow:0 0 0 3px rgba(255,180,0,0.22);}
+  .wcount{position:absolute; bottom:-4px; right:-4px; background:var(--amber); color:#141608; font-size:10px; font-weight:800; border-radius:50%; width:18px; height:18px; display:flex; align-items:center; justify-content:center;}
+
+  #unlockToast{position:absolute; top:42%; left:50%; transform:translate(-50%,-50%) scale(0.85); background:var(--panel); border:1px solid var(--amber); padding:14px 22px; font-weight:800; color:var(--amber); font-size:13px; z-index:8; opacity:0; pointer-events:none; text-align:center; transition:opacity 0.25s, transform 0.25s; max-width:80%;}
+  #unlockToast.show{opacity:1; transform:translate(-50%,-50%) scale(1);}
+
+  .sprayMist{position:absolute; border-radius:50%; background:radial-gradient(circle, rgba(170,255,150,0.4), rgba(170,255,150,0.08) 60%, transparent 75%); pointer-events:none; animation:mistPuff 0.65s ease-out forwards; z-index:6;}
+  @keyframes mistPuff{0%{opacity:0; transform:scale(0.3);} 25%{opacity:1;} 100%{opacity:0; transform:scale(1);}}
+  .shoeThrow{position:absolute; font-size:32px; pointer-events:none; z-index:7; transition:transform 0.26s ease-in;}
+  .shoeBurst{position:absolute; border-radius:50%; background:radial-gradient(circle, rgba(255,180,0,0.4), transparent 70%); pointer-events:none; animation:mistPuff 0.45s ease-out forwards; z-index:6;}
+
+  .shopItem{display:flex; justify-content:space-between; align-items:center; gap:10px; background:var(--panel); border:1px solid rgba(255,180,0,0.25); padding:10px 14px; text-align:right;}
+  .shopItem .si-name{font-size:13px; font-weight:700;}
+  .shopItem .si-desc{font-size:10px; color:#9c9580; margin-top:2px;}
+  .shopItem button{font-family:'JetBrains Mono',monospace; font-weight:800; font-size:11px; background:var(--amber); color:#141608; border:none; padding:9px 12px; cursor:pointer; white-space:nowrap;}
+  .shopItem button:disabled{opacity:0.4; cursor:default;}
 </style>
 </head>
 <body>
@@ -101,6 +120,10 @@
       <div class="hudlabel">ניקוד</div>
       <div class="hudval" id="scoreVal">0</div>
     </div>
+    <div class="hudbox" id="stagebox">
+      <div class="hudlabel">שלב <span id="stageVal">1</span></div>
+      <div class="hudlabel" style="margin-top:3px;">יעד <span id="stageTargetVal">100</span></div>
+    </div>
     <div class="hudbox" id="timerbox">
       <div class="hudlabel">זמן</div>
       <div class="hudval" id="timeVal">60</div>
@@ -109,24 +132,44 @@
   <div id="combo"></div>
   <div id="orientStatus" style="display:none;"></div>
   <div id="crosshair"></div>
+  <div id="unlockToast"></div>
+
+  <div id="weaponBar">
+    <button class="wbtn active" data-weapon="finger" id="wbtnFinger">👆</button>
+    <button class="wbtn" data-weapon="spray" id="wbtnSpray" style="display:none;">🧴<span class="wcount" id="sprayCount">0</span></button>
+    <button class="wbtn" data-weapon="shoe" id="wbtnShoe" style="display:none;">👟<span class="wcount" id="shoeCount">0</span></button>
+  </div>
 
   <div class="screen" id="startScreen">
     <div class="brand">יחידת הדברה // סריקה חיה</div>
     <div class="title">צוד את <span>החרקים</span><br>בבית שלך</div>
-    <div class="sub">תן למצלמה לסרוק את הבית. חרקים תלת-ממדיים יופיעו על המסך — הקש עליהם מהר לפני שהם בורחים. 60 שניות, ככל שיותר מהר — יותר נקודות.</div>
+    <div class="sub">תן למצלמה לסרוק את הבית. חרקים תלת-ממדיים יופיעו על המסך — הקש עליהם מהר לפני שהם בורחים. תגיע לניקוד מסוים ותפתח ציוד חיסול נוסף — ספריי K300 וזריקת נעל. 60 שניות, ככל שיותר מהר — יותר נקודות.</div>
     <button class="btn" id="startBtn">הפעל מצלמה והתחל</button>
     <button class="btn ghost" id="skipCamBtn">שחק בלי מצלמה</button>
+    <button class="btn ghost" id="shopBtn">חנות ציוד (🪙 <span id="startCoins">0</span>)</button>
     <div class="err" id="camErr" style="display:none;"></div>
     <div class="credit">מודלים תלת-ממדיים: ג'וק / נמלה / זבוב — Poly by Google (CC BY 3.0). עכביש — Quaternius (CC0). דרך poly.pizza</div>
+  </div>
+
+  <div class="screen" id="shopScreen" style="display:none;">
+    <div class="brand">יחידת הדברה // ציוד</div>
+    <div class="title" style="font-size:32px;">חנות ציוד</div>
+    <div class="statline" style="margin-bottom:14px;">מטבעות: <span class="statval" id="shopCoins">0</span></div>
+    <div id="shopList" style="width:100%; max-width:340px; display:flex; flex-direction:column; gap:10px; margin-bottom:18px;"></div>
+    <button class="btn ghost" id="shopBackBtn">חזרה</button>
   </div>
 
   <div class="screen" id="endScreen" style="display:none;">
     <div class="brand">דוח הדברה</div>
     <div class="title" id="endTitle">סיום סבב</div>
-    <div class="statline">ניקוד סופי: <span class="statval" id="finalScore">0</span></div>
+    <div class="statline">שלב אחרון: <span class="statval" id="finalLevel">1</span></div>
+    <div class="statline">ניקוד כולל: <span class="statval" id="finalScore">0</span></div>
     <div class="statline">חרקים חוסלו: <span class="statval" id="finalKills">0</span></div>
     <div class="statline">קומבו מקסימלי: <span class="statval" id="finalCombo">0</span></div>
+    <div class="statline">מטבעות שהורווחו: <span class="statval" id="finalCoins">+0</span></div>
+    <div class="statline">סה"כ מטבעות: <span class="statval" id="totalCoins">0</span></div>
     <button class="btn" id="retryBtn" style="margin-top:22px;">סבב נוסף</button>
+    <button class="btn ghost" id="endShopBtn">חנות ציוד</button>
   </div>
 </div>
 
@@ -153,6 +196,8 @@ const hud = document.getElementById('hud');
 const scoreVal = document.getElementById('scoreVal');
 const timeVal = document.getElementById('timeVal');
 const timerbox = document.getElementById('timerbox');
+const stageVal = document.getElementById('stageVal');
+const stageTargetVal = document.getElementById('stageTargetVal');
 const comboEl = document.getElementById('combo');
 const orientStatus = document.getElementById('orientStatus');
 const overlayLayer = document.getElementById('overlayLayer');
@@ -163,10 +208,137 @@ let score=0, kills=0, combo=0, maxCombo=0, timeLeft=60;
 let spawnTimer=null, countdownTimer=null, running=false;
 let audioCtx=null;
 
+// ---------- persistent progress (coins + owned gear), saved on this device ----------
+const SAVE_KEY = 'bugHuntSaveV1';
+function loadSave(){
+  try{
+    const raw = localStorage.getItem(SAVE_KEY);
+    if(raw) return Object.assign({coins:0, ownedSpray:false, ownedShoe:false, sprayLevel:2, shoeLevel:1}, JSON.parse(raw));
+  }catch(e){}
+  return {coins:0, ownedSpray:false, ownedShoe:false, sprayLevel:2, shoeLevel:1};
+}
+function persistSave(){ try{ localStorage.setItem(SAVE_KEY, JSON.stringify(save)); }catch(e){} }
+let save = loadSave();
+
+const SPRAY_UNLOCK_SCORE = 80;   // in-round score milestone that unlocks spray for the rest of the round
+const SHOE_UNLOCK_SCORE = 220;   // in-round score milestone that unlocks the shoe throw
+const SPRAY_RADIUS = 130;        // px, area-of-effect for spray
+const SHOE_RADIUS = 170;         // px, area-of-effect for shoe throw
+const SHOP_ITEMS = [
+  {id:'spraySlot', name:'ספריי K300', desc:'זמין מתחילת כל סבב — 2 טעינות', cost:40,
+    owned:()=>save.ownedSpray, buy:()=>{ save.ownedSpray=true; save.sprayLevel=Math.max(save.sprayLevel,2); }},
+  {id:'sprayUp', name:'שדרוג ספריי (+1 טעינה)', desc:'עד מקסימום 5 טעינות לסבב', cost:25,
+    visible:()=>save.ownedSpray, disabled:()=>save.sprayLevel>=5, buy:()=>{ save.sprayLevel=Math.min(5, save.sprayLevel+1); }},
+  {id:'shoeSlot', name:'זריקת נעל', desc:'זמין מתחילת כל סבב — טעינה אחת', cost:90,
+    owned:()=>save.ownedShoe, buy:()=>{ save.ownedShoe=true; save.shoeLevel=Math.max(save.shoeLevel,1); }},
+  {id:'shoeUp', name:'שדרוג נעל (+1 טעינה)', desc:'עד מקסימום 3 טעינות לסבב', cost:60,
+    visible:()=>save.ownedShoe, disabled:()=>save.shoeLevel>=3, buy:()=>{ save.shoeLevel=Math.min(3, save.shoeLevel+1); }},
+];
+
+let currentWeapon = 'finger';
+let sprayCharges = 0, shoeCharges = 0;
+let roundSprayGranted = false, roundShoeGranted = false;
+
+// ---------- stages: difficulty ramps up as you clear each one ----------
+let level = 1;
+let totalScore = 0;
+let stageClearing = false;
+function stageConfig(lvl){
+  return {
+    timeLimit: Math.max(28, 45 - (lvl-1)*3),
+    target: 90 + (lvl-1)*70,
+    spawnBaseInterval: Math.max(480, 1100 - (lvl-1)*90),
+    spawnFloor: Math.max(260, 420 - (lvl-1)*25),
+    lifeMultiplier: Math.max(0.55, 1 - (lvl-1)*0.07),
+    poolSize: Math.min(BUGS.length, 1+lvl),
+  };
+}
+let stageCfg = stageConfig(1);
+
 document.addEventListener('pointermove', e=>{
   crosshair.style.left = e.clientX+'px';
   crosshair.style.top = e.clientY+'px';
 });
+
+// ---------- toast ----------
+const unlockToast = document.getElementById('unlockToast');
+function showToast(msg){
+  unlockToast.textContent = msg;
+  unlockToast.classList.add('show');
+  clearTimeout(showToast._tm);
+  showToast._tm = setTimeout(()=>unlockToast.classList.remove('show'), 1700);
+}
+
+// ---------- weapon bar ----------
+const weaponBar = document.getElementById('weaponBar');
+const wbtnFinger = document.getElementById('wbtnFinger');
+const wbtnSpray = document.getElementById('wbtnSpray');
+const wbtnShoe = document.getElementById('wbtnShoe');
+const sprayCountEl = document.getElementById('sprayCount');
+const shoeCountEl = document.getElementById('shoeCount');
+
+function setWeapon(w){
+  currentWeapon = w;
+  [wbtnFinger,wbtnSpray,wbtnShoe].forEach(b=>b.classList.toggle('active', b.dataset.weapon===w));
+}
+function refreshWeaponBar(){
+  wbtnSpray.style.display = sprayCharges>0 ? 'flex' : 'none';
+  wbtnShoe.style.display = shoeCharges>0 ? 'flex' : 'none';
+  sprayCountEl.textContent = sprayCharges;
+  shoeCountEl.textContent = shoeCharges;
+  if(currentWeapon==='spray' && sprayCharges<=0) setWeapon('finger');
+  if(currentWeapon==='shoe' && shoeCharges<=0) setWeapon('finger');
+}
+wbtnFinger.addEventListener('click', ()=>setWeapon('finger'));
+wbtnSpray.addEventListener('click', ()=>{ if(sprayCharges>0) setWeapon('spray'); });
+wbtnShoe.addEventListener('click', ()=>{ if(shoeCharges>0) setWeapon('shoe'); });
+
+// ---------- shop ----------
+const startCoinsEl = document.getElementById('startCoins');
+const shopScreen = document.getElementById('shopScreen');
+const shopCoinsEl = document.getElementById('shopCoins');
+const shopListEl = document.getElementById('shopList');
+const shopBtn = document.getElementById('shopBtn');
+const shopBackBtn = document.getElementById('shopBackBtn');
+const endShopBtn = document.getElementById('endShopBtn');
+
+function updateStartCoinDisplay(){ startCoinsEl.textContent = save.coins; }
+
+function renderShop(){
+  shopCoinsEl.textContent = save.coins;
+  shopListEl.innerHTML = '';
+  SHOP_ITEMS.forEach(item=>{
+    if(item.visible && !item.visible()) return;
+    const row = document.createElement('div');
+    row.className = 'shopItem';
+    const info = document.createElement('div');
+    info.innerHTML = '<div class="si-name">'+item.name+'</div><div class="si-desc">'+item.desc+'</div>';
+    row.appendChild(info);
+    const btn = document.createElement('button');
+    const isOwned = item.owned ? item.owned() : false;
+    const maxed = item.disabled ? item.disabled() : false;
+    if(isOwned){ btn.textContent='נרכש ✓'; btn.disabled=true; }
+    else if(maxed){ btn.textContent='מקסימום'; btn.disabled=true; }
+    else {
+      btn.textContent = '🪙 '+item.cost;
+      btn.disabled = save.coins < item.cost;
+      btn.addEventListener('click', ()=>{
+        if(save.coins < item.cost) return;
+        save.coins -= item.cost;
+        item.buy();
+        persistSave();
+        renderShop();
+        updateStartCoinDisplay();
+      });
+    }
+    row.appendChild(btn);
+    shopListEl.appendChild(row);
+  });
+}
+shopBtn.addEventListener('click', ()=>{ startScreen.style.display='none'; shopScreen.style.display='flex'; renderShop(); });
+shopBackBtn.addEventListener('click', ()=>{ shopScreen.style.display='none'; startScreen.style.display='flex'; });
+endShopBtn.addEventListener('click', ()=>{ endScreen.style.display='none'; shopScreen.style.display='flex'; renderShop(); });
+updateStartCoinDisplay();
 
 function beep(freq, dur, type){
   try{
@@ -323,8 +495,61 @@ function isDescendant(root, obj){
   return false;
 }
 
+function bugsWithinRadius(cx, cy, radius){
+  return activeBugs.filter(b=>{
+    if(b.state!=='alive') return false;
+    const p = worldToScreen(b.group.position);
+    const dx=p.x-cx, dy=p.y-cy;
+    return (dx*dx+dy*dy) <= radius*radius;
+  });
+}
+function showSprayEffect(x,y){
+  const mist = document.createElement('div');
+  mist.className='sprayMist';
+  mist.style.left=(x-SPRAY_RADIUS)+'px'; mist.style.top=(y-SPRAY_RADIUS)+'px';
+  mist.style.width=(SPRAY_RADIUS*2)+'px'; mist.style.height=(SPRAY_RADIUS*2)+'px';
+  overlayLayer.appendChild(mist);
+  setTimeout(()=>mist.remove(), 650);
+}
+function showShoeEffect(x,y,onLand){
+  const shoe = document.createElement('div');
+  shoe.className='shoeThrow';
+  shoe.textContent='👟';
+  const startX = window.innerWidth/2-16, startY = window.innerHeight+30;
+  shoe.style.left=startX+'px'; shoe.style.top=startY+'px';
+  overlayLayer.appendChild(shoe);
+  requestAnimationFrame(()=>{
+    shoe.style.transform = 'translate('+(x-startX-16)+'px,'+(y-startY-16)+'px) rotate(540deg)';
+  });
+  setTimeout(()=>{
+    shoe.remove();
+    const burst=document.createElement('div');
+    burst.className='shoeBurst';
+    burst.style.left=(x-SHOE_RADIUS)+'px'; burst.style.top=(y-SHOE_RADIUS)+'px';
+    burst.style.width=(SHOE_RADIUS*2)+'px'; burst.style.height=(SHOE_RADIUS*2)+'px';
+    overlayLayer.appendChild(burst);
+    setTimeout(()=>burst.remove(), 450);
+    onLand();
+  }, 260);
+}
+
 canvas3d.addEventListener('pointerdown', ev=>{
   if(!running) return;
+  if(currentWeapon==='spray' && sprayCharges>0){
+    sprayCharges--;
+    showSprayEffect(ev.clientX, ev.clientY);
+    bugsWithinRadius(ev.clientX, ev.clientY, SPRAY_RADIUS).forEach(b=>squash(b));
+    refreshWeaponBar();
+    return;
+  }
+  if(currentWeapon==='shoe' && shoeCharges>0){
+    shoeCharges--;
+    refreshWeaponBar();
+    showShoeEffect(ev.clientX, ev.clientY, ()=>{
+      bugsWithinRadius(ev.clientX, ev.clientY, SHOE_RADIUS).forEach(b=>squash(b));
+    });
+    return;
+  }
   const ndc = new THREE.Vector2((ev.clientX/window.innerWidth)*2-1, -(ev.clientY/window.innerHeight)*2+1);
   raycaster.setFromCamera(ndc, camera3);
   const aliveGroups = activeBugs.filter(b=>b.state==='alive').map(b=>b.group);
@@ -338,13 +563,11 @@ canvas3d.addEventListener('pointerdown', ev=>{
 
 function spawnBug(){
   if(!running || !modelsReady) return;
-  const elapsed = 60-timeLeft;
-  let pool = BUGS.slice(0,2);
-  if(elapsed>12) pool = BUGS.slice(0,3);
-  if(elapsed>25) pool = BUGS;
+  let pool = BUGS.slice(0, stageCfg.poolSize);
   pool = pool.filter(d=>modelCache[d.key]);
   if(!pool.length) return;
   const def = pool[Math.floor(Math.random()*pool.length)];
+  const life = Math.max(700, def.life*stageCfg.lifeMultiplier);
   const template = modelCache[def.key];
   const group = template.clone(true);
 
@@ -399,7 +622,7 @@ function spawnBug(){
     bug.tweenStart = performance.now();
     if(bug.shadowEl){ bug.shadowEl.remove(); bug.shadowEl=null; }
     combo=0; updateComboUI();
-  }, def.life);
+  }, life);
 }
 
 function squash(bug){
@@ -416,6 +639,20 @@ function squash(bug){
   scoreVal.textContent = score;
   updateComboUI();
   beep(bug.def.key==='fly'?520:220, 0.09, 'square');
+
+  if(!roundSprayGranted && score>=SPRAY_UNLOCK_SCORE){
+    roundSprayGranted = true;
+    sprayCharges += 2;
+    showToast('🧴 ספריי K300 נפתח לסבב הזה!');
+    refreshWeaponBar();
+  }
+  if(!roundShoeGranted && score>=SHOE_UNLOCK_SCORE){
+    roundShoeGranted = true;
+    shoeCharges += 1;
+    showToast('👟 זריקת נעל נפתחה לסבב הזה!');
+    refreshWeaponBar();
+  }
+  if(score>=stageCfg.target) clearStage();
 
   const pos = worldToScreen(bug.group.position);
   showSplat(pos.x, pos.y);
@@ -556,49 +793,97 @@ retryBtn.addEventListener('click', ()=>{
 });
 
 function beginGame(){
-  score=0; kills=0; combo=0; maxCombo=0; timeLeft=60;
-  scoreVal.textContent='0'; timeVal.textContent='60';
+  level = 1;
+  totalScore = 0;
+  kills = 0;
+  maxCombo = 0;
+  startStage();
+}
+
+function startStage(){
+  stageCfg = stageConfig(level);
+  score=0; combo=0; timeLeft=stageCfg.timeLimit;
+  scoreVal.textContent='0'; timeVal.textContent=String(timeLeft);
+  stageVal.textContent = String(level);
+  stageTargetVal.textContent = String(stageCfg.target);
   timerbox.classList.remove('warn');
+  stageClearing = false;
   activeBugs.forEach(b=>{ clearTimeout(b.escapeTimeout); scene.remove(b.group); });
   activeBugs.length = 0;
   overlayLayer.innerHTML = '';
   startScreen.style.display='none';
   endScreen.style.display='none';
+  shopScreen.style.display='none';
   hud.style.display='flex';
+
+  sprayCharges = save.ownedSpray ? save.sprayLevel : 0;
+  shoeCharges = save.ownedShoe ? save.shoeLevel : 0;
+  roundSprayGranted = save.ownedSpray;
+  roundShoeGranted = save.ownedShoe;
+  setWeapon('finger');
+  refreshWeaponBar();
+  weaponBar.style.display = 'flex';
+
   running=true;
-  scheduleSpawn(1100);
+  scheduleSpawn(900);
   countdownTimer = setInterval(tickClock, 1000);
+  if(level>1) showToast('שלב '+level+' — הקושי עולה!');
+}
+
+function clearStage(){
+  if(stageClearing) return;
+  stageClearing = true;
+  running = false;
+  clearTimeout(spawnTimer);
+  clearInterval(countdownTimer);
+  totalScore += score;
+  showToast('✓ שלב '+level+' הושלם! עוברים לשלב '+(level+1));
+  setTimeout(()=>{
+    level++;
+    startStage();
+  }, 1700);
 }
 
 function tickClock(){
   timeLeft--;
   timeVal.textContent = timeLeft;
   if(timeLeft<=10) timerbox.classList.add('warn');
-  if(timeLeft<=0) endGame();
+  if(timeLeft<=0 && !stageClearing) endRun();
 }
 
 function scheduleSpawn(delay){
   if(!running) return;
   spawnTimer = setTimeout(()=>{
     spawnBug();
-    const elapsed = 60-timeLeft;
-    const min = Math.max(420, 1100 - elapsed*11);
+    const elapsedInStage = stageCfg.timeLimit-timeLeft;
+    const min = Math.max(stageCfg.spawnFloor, stageCfg.spawnBaseInterval - elapsedInStage*11);
     const jitter = Math.random()*500;
     scheduleSpawn(min+jitter);
   }, delay);
 }
 
-function endGame(){
+function endRun(){
   running=false;
   clearTimeout(spawnTimer);
   clearInterval(countdownTimer);
   activeBugs.forEach(b=>{ clearTimeout(b.escapeTimeout); scene.remove(b.group); });
   activeBugs.length = 0;
   hud.style.display='none';
-  document.getElementById('finalScore').textContent = score;
+  weaponBar.style.display='none';
+
+  totalScore += score;
+  const coinsEarned = Math.floor(totalScore/10);
+  save.coins += coinsEarned;
+  persistSave();
+  updateStartCoinDisplay();
+
+  document.getElementById('finalLevel').textContent = level;
+  document.getElementById('finalScore').textContent = totalScore;
   document.getElementById('finalKills').textContent = kills;
   document.getElementById('finalCombo').textContent = maxCombo;
-  document.getElementById('endTitle').textContent = score>=250 ? 'הבית נקי!' : 'הסבב הסתיים';
+  document.getElementById('finalCoins').textContent = '+'+coinsEarned;
+  document.getElementById('totalCoins').textContent = save.coins;
+  document.getElementById('endTitle').textContent = 'הגעת לשלב '+level;
   endScreen.style.display='flex';
 }
 </script>
